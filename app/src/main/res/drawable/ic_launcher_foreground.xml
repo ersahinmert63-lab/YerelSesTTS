@@ -1,0 +1,12 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Neural 5-bar soundwave: warm amber left (TR) fading to indigo right (EN) -->
+    <path android:pathData="M34,47 A3,3 0 0,1 40,47 L40,61 A3,3 0 0,1 34,61 Z" android:fillColor="#FFE9AA4C" />
+    <path android:pathData="M43,38 A3,3 0 0,1 49,38 L49,70 A3,3 0 0,1 43,70 Z" android:fillColor="#FFF0B95C" />
+    <path android:pathData="M52,32 A3,3 0 0,1 58,32 L58,76 A3,3 0 0,1 52,76 Z" android:fillColor="#FFB799D8" />
+    <path android:pathData="M61,39 A3,3 0 0,1 67,39 L67,69 A3,3 0 0,1 61,69 Z" android:fillColor="#FF6E8FFF" />
+    <path android:pathData="M70,48 A3,3 0 0,1 76,48 L76,60 A3,3 0 0,1 70,60 Z" android:fillColor="#FF86A3FF" />
+</vector>
