@@ -70,6 +70,21 @@ enum class QualityPreset(val steps: Int, val labelTr: String) {
     ULTRA(10, "Ultra · 10")
 }
 
+enum class ScenePreset(
+    val labelTr: String,
+    val subtitleTr: String,
+    val speed: Float,
+    val expression: ExpressionLevel,
+    val voiceBlend: Float,
+    val styleIntensity: Float,
+    val dialogueShift: Boolean
+) {
+    CALM("Sakin", "Yumuşak & Huzurlu", 0.90f, ExpressionLevel.CALM, 0.05f, 0.92f, false),
+    NOVEL("Roman", "Edebi & Diyaloglu", 1.00f, ExpressionLevel.EXPRESSIVE, 0.10f, 1.08f, true),
+    NEWS("Haber", "Net & Akıcı", 1.08f, ExpressionLevel.NATURAL, 0.00f, 1.00f, false),
+    DRAMATIC("Dramatik", "Güçlü & Vurgulu", 0.96f, ExpressionLevel.EXPRESSIVE, 0.22f, 1.20f, true)
+}
+
 data class PronunciationRule(
     val pattern: String,
     val replacement: String,

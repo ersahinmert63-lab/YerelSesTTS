@@ -46,6 +46,7 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.MenuBook
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AutoFixHigh
 import androidx.compose.material.icons.rounded.CheckCircle
@@ -53,13 +54,13 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.GraphicEq
-import androidx.compose.material.icons.rounded.MenuBook
 import androidx.compose.material.icons.rounded.OfflinePin
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.Stop
+import androidx.compose.material.icons.rounded.UploadFile
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -98,6 +99,7 @@ import com.antigravity.yerelses.model.ExpressionLevel
 import com.antigravity.yerelses.model.ModelDownloadState
 import com.antigravity.yerelses.model.PronunciationRule
 import com.antigravity.yerelses.model.QualityPreset
+import com.antigravity.yerelses.model.ScenePreset
 import com.antigravity.yerelses.model.YerelVoice
 import java.util.Locale
 import kotlin.math.PI
@@ -139,7 +141,10 @@ private fun Modifier.pressBounce(
 fun YerelSesScreen(
     state: YerelSesUiState,
     vm: YerelSesViewModel,
-    onOpenSystemTtsSettings: () -> Unit
+    onOpenSystemTtsSettings: () -> Unit,
+    onExportWav: () -> Unit = {},
+    onExportDictJson: () -> Unit = {},
+    onImportDictJson: () -> Unit = {}
 ) {
     val isTurkishSelected = state.settings.selectedVoice == YerelVoice.TR_M1
     val activeAccent by animateColorAsState(
@@ -215,7 +220,7 @@ fun YerelSesScreen(
                                         .background(activeAccent.copy(alpha = 0.18f))
                                         .padding(horizontal = 7.dp, vertical = 2.dp)
                                 ) {
-                                    Text("v2.0", color = activeAccent, fontSize = 10.5.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
+                                    Text("v2.1", color = activeAccent, fontSize = 10.5.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
                                 }
                             }
                             Text(
@@ -279,6 +284,39 @@ fun YerelSesScreen(
                                 .padding(14.dp),
                             verticalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
+                            Text("Sahne Ön Ayarları", color = TextSecondary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                ScenePreset.entries.forEach { preset ->
+                                    val isMatch = state.settings.expressionLevel == preset.expression &&
+                                        kotlin.math.abs(state.settings.speechSpeed - preset.speed) < 0.015f &&
+                                        state.settings.dialogueVoiceShift == preset.dialogueShift
+                                    val pSrc = remember { MutableInteractionSource() }
+                                    Box(
+                                        contentAlignment = Alignment.Center,
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .pressBounce(pSrc, 0.90f)
+                                            .clip(RoundedCornerShape(11.dp))
+                                            .background(if (isMatch) activeAccent.copy(alpha = 0.22f) else PillBg)
+                                            .border(1.dp, if (isMatch) activeAccent else BorderSoft, RoundedCornerShape(11.dp))
+                                            .clickable(pSrc, null) { vm.applyScenePreset(preset) }
+                                            .padding(vertical = 9.dp)
+                                    ) {
+                                        Text(
+                                            text = preset.labelTr,
+                                            color = if (isMatch) activeAccent else TextPrimary,
+                                            fontSize = 11.5.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            maxLines = 1,
+                                            softWrap = false
+                                        )
+                                    }
+                                }
+                            }
+
                             Text("Duygu & İfade Seviyesi", color = TextSecondary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
@@ -463,7 +501,7 @@ fun YerelSesScreen(
                                     .padding(horizontal = 14.dp, vertical = 11.dp)
                             ) {
                                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    Icon(Icons.Rounded.MenuBook, contentDescription = null, tint = activeAccent, modifier = Modifier.size(17.dp))
+                                    Icon(Icons.AutoMirrored.Rounded.MenuBook, contentDescription = null, tint = activeAccent, modifier = Modifier.size(17.dp))
                                     Text(
                                         text = "Sözlüğü Düzenle ($enabledCount/${state.pronunciationRules.size} kural aktif)",
                                         color = activeAccent,
@@ -542,6 +580,51 @@ fun YerelSesScreen(
                                         fontSize = 10.5.sp,
                                         fontWeight = FontWeight.Bold,
                                         fontFamily = FontFamily.Monospace
+                                    )
+                                }
+                            }
+
+                            // WAV Offline Export Button
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = state.exportMessage ?: "44.1 kHz mono WAV olarak kaydet",
+                                    color = if (state.exportMessage != null) Mint else TextMuted,
+                                    fontSize = 11.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                Spacer(Modifier.width(8.dp))
+                                val wavSrc = remember { MutableInteractionSource() }
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier
+                                        .pressBounce(wavSrc, 0.91f)
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(Mint.copy(alpha = 0.16f))
+                                        .border(1.dp, Mint.copy(alpha = 0.5f), RoundedCornerShape(12.dp))
+                                        .clickable(wavSrc, null) {
+                                            if (!state.isExportingWav) onExportWav()
+                                        }
+                                        .padding(horizontal = 11.dp, vertical = 8.dp)
+                                ) {
+                                    if (state.isExportingWav) {
+                                        CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp, color = Mint)
+                                    } else {
+                                        Icon(Icons.Rounded.Download, contentDescription = null, tint = Mint, modifier = Modifier.size(15.dp))
+                                    }
+                                    Spacer(Modifier.width(5.dp))
+                                    Text(
+                                        text = if (state.isExportingWav) "Kaydediliyor…" else "WAV Olarak Kaydet",
+                                        color = Mint,
+                                        fontSize = 11.5.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 1,
+                                        softWrap = false
                                     )
                                 }
                             }
@@ -668,6 +751,8 @@ fun YerelSesScreen(
                 onToggle = { vm.togglePronunciationRule(it) },
                 onDelete = { vm.deletePronunciationRule(it) },
                 onReset = { vm.resetPronunciationRules() },
+                onImportJson = onImportDictJson,
+                onExportJson = onExportDictJson,
                 onClose = { showDictSheet = false }
             )
         }
@@ -682,6 +767,8 @@ private fun PronunciationSheet(
     onToggle: (Int) -> Unit,
     onDelete: (Int) -> Unit,
     onReset: () -> Unit,
+    onImportJson: () -> Unit,
+    onExportJson: () -> Unit,
     onClose: () -> Unit
 ) {
     var pattern by rememberSaveable { mutableStateOf("") }
@@ -856,6 +943,47 @@ private fun PronunciationSheet(
                             Icon(Icons.Rounded.DeleteOutline, contentDescription = "Sil", tint = Coral, modifier = Modifier.size(17.dp))
                         }
                     }
+                }
+            }
+
+            // Opposite-corner JSON Import/Export footer
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 4.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                val impSrc = remember { MutableInteractionSource() }
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .pressBounce(impSrc, 0.92f)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(PillBg)
+                        .border(1.dp, BorderStrong, RoundedCornerShape(12.dp))
+                        .clickable(impSrc, null, onClick = onImportJson)
+                        .padding(horizontal = 12.dp, vertical = 9.dp)
+                ) {
+                    Icon(Icons.Rounded.UploadFile, contentDescription = null, tint = TextPrimary, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(5.dp))
+                    Text("JSON İçe Aktar", color = TextPrimary, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
+                }
+
+                val expSrc = remember { MutableInteractionSource() }
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .pressBounce(expSrc, 0.92f)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(accent.copy(alpha = 0.2f))
+                        .border(1.dp, accent.copy(alpha = 0.55f), RoundedCornerShape(12.dp))
+                        .clickable(expSrc, null, onClick = onExportJson)
+                        .padding(horizontal = 12.dp, vertical = 9.dp)
+                ) {
+                    Icon(Icons.Rounded.Download, contentDescription = null, tint = accent, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(5.dp))
+                    Text("JSON Dışa Aktar", color = accent, fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
                 }
             }
         }

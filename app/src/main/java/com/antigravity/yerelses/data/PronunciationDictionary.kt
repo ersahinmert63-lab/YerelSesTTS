@@ -46,6 +46,55 @@ class PronunciationDictionary(context: Context) {
         return defaults
     }
 
+    fun toJsonString(rules: List<PronunciationRule>): String {
+        val arr = JSONArray()
+        for (rule in rules) {
+            arr.put(
+                JSONObject()
+                    .put("pattern", rule.pattern)
+                    .put("replacement", rule.replacement)
+                    .put("enabled", rule.enabled)
+            )
+        }
+        return JSONObject()
+            .put("version", 1)
+            .put("rules", arr)
+            .toString(2)
+    }
+
+    fun parseJsonRules(rawJson: String): Result<List<PronunciationRule>> = runCatching {
+        val trimmed = rawJson.trim()
+        val arr = if (trimmed.startsWith("[")) {
+            JSONArray(trimmed)
+        } else {
+            JSONObject(trimmed).optJSONArray("rules")
+                ?: throw IllegalArgumentException("JSON içinde 'rules' dizisi bulunamadı.")
+        }
+        val list = buildList {
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                val p = o.optString("pattern").trim()
+                val r = o.optString("replacement").trim()
+                if (p.isNotEmpty() && r.isNotEmpty()) {
+                    add(PronunciationRule(p, r, o.optBoolean("enabled", true)))
+                }
+            }
+        }
+        if (list.isEmpty()) throw IllegalArgumentException("Geçerli telaffuz kuralı bulunamadı.")
+        list
+    }
+
+    fun mergeImportedRules(
+        existing: List<PronunciationRule>,
+        imported: List<PronunciationRule>
+    ): List<PronunciationRule> {
+        val importedKeys = imported.map { it.pattern.lowercase() }.toSet()
+        val kept = existing.filterNot { it.pattern.lowercase() in importedKeys }
+        val merged = imported + kept
+        saveRules(merged)
+        return merged
+    }
+
     companion object {
         private const val KEY_RULES = "pronunciation_rules_json"
 

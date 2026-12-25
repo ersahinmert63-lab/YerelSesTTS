@@ -4,6 +4,7 @@ import android.app.Application
 import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioTrack
+import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.antigravity.yerelses.data.ModelRepository
@@ -13,6 +14,7 @@ import com.antigravity.yerelses.engine.SupertonicEngine
 import com.antigravity.yerelses.model.ExpressionLevel
 import com.antigravity.yerelses.model.ModelDownloadState
 import com.antigravity.yerelses.model.PronunciationRule
+import com.antigravity.yerelses.model.ScenePreset
 import com.antigravity.yerelses.model.SynthesisStats
 import com.antigravity.yerelses.model.YerelSesSettings
 import com.antigravity.yerelses.model.YerelVoice
@@ -24,6 +26,10 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.File
+import java.io.FileOutputStream
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import java.util.concurrent.atomic.AtomicBoolean
 
 data class YerelSesUiState(
@@ -36,7 +42,9 @@ data class YerelSesUiState(
     val isPlaying: Boolean = false,
     val statusText: String = "Hazır",
     val errorText: String? = null,
-    val lastStats: SynthesisStats? = null
+    val lastStats: SynthesisStats? = null,
+    val isExportingWav: Boolean = false,
+    val exportMessage: String? = null
 )
 
 class YerelSesViewModel(application: Application) : AndroidViewModel(application) {
@@ -164,6 +172,187 @@ class YerelSesViewModel(application: Application) : AndroidViewModel(application
     fun resetPronunciationRules() {
         val defaults = dict.resetToDefaults()
         _uiState.update { it.copy(pronunciationRules = defaults) }
+    }
+
+    fun applyScenePreset(preset: ScenePreset) {
+        updateSettings {
+            it.copy(
+                speechSpeed = preset.speed,
+                expressionLevel = preset.expression,
+                voiceBlend = preset.voiceBlend,
+                styleIntensity = preset.styleIntensity,
+                dialogueVoiceShift = preset.dialogueShift
+            )
+        }
+        _uiState.update { it.copy(statusText = "Sahne: ${preset.labelTr} (${preset.subtitleTr})") }
+    }
+
+    fun exportDictionaryToUri(uri: Uri) {
+        val json = dict.toJsonString(_uiState.value.pronunciationRules)
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching {
+                getApplication<Application>().contentResolver.openOutputStream(uri)?.use { out ->
+                    out.write(json.toByteArray(Charsets.UTF_8))
+                } ?: throw IllegalStateException("Dosya açılamadı.")
+            }.onSuccess {
+                _uiState.update {
+                    it.copy(exportMessage = "Sözlük JSON olarak dışa aktarıldı", errorText = null)
+                }
+            }.onFailure { ex ->
+                _uiState.update {
+                    it.copy(errorText = "Sözlük kaydedilemedi: ${ex.localizedMessage ?: "Bilinmiyor"}")
+                }
+            }
+        }
+    }
+
+    fun importDictionaryFromUri(uri: Uri) {
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching {
+                val raw = getApplication<Application>().contentResolver.openInputStream(uri)?.use { input ->
+                    input.bufferedReader(Charsets.UTF_8).readText()
+                } ?: throw IllegalStateException("Dosya okunamadı.")
+                val parsed = dict.parseJsonRules(raw).getOrThrow()
+                val merged = dict.mergeImportedRules(_uiState.value.pronunciationRules, parsed)
+                parsed.size to merged
+            }.onSuccess { (importedCount, merged) ->
+                _uiState.update {
+                    it.copy(
+                        pronunciationRules = merged,
+                        exportMessage = "$importedCount kural içe aktarıldı",
+                        errorText = null
+                    )
+                }
+            }.onFailure { ex ->
+                _uiState.update {
+                    it.copy(errorText = "JSON içe aktarma hatası: ${ex.localizedMessage ?: "Bilinmiyor"}")
+                }
+            }
+        }
+    }
+
+    fun exportTestTextToWav(uri: Uri) {
+        val state = _uiState.value
+        val text = state.testText.trim()
+        if (text.isEmpty()) {
+            _uiState.update { it.copy(errorText = "Dışa aktarmak için metin alanı boş olmamalı.") }
+            return
+        }
+        if (!modelRepo.isReady()) {
+            _uiState.update { it.copy(errorText = "Önce çevrimdışı Supertonic 3 modellerini indirin.") }
+            return
+        }
+        if (state.isExportingWav) return
+
+        stopPlayback()
+        cancelFlag.set(false)
+        val settings = state.settings
+        val rules = if (settings.usePronunciationDict) state.pronunciationRules else emptyList()
+        val modelsDir = modelRepo.resolveActiveDir()
+        val tempPcm = File(getApplication<Application>().cacheDir, "yerelses_export_temp.pcm")
+
+        _uiState.update {
+            it.copy(
+                isExportingWav = true,
+                exportMessage = null,
+                errorText = null,
+                statusText = "WAV dışa aktarılıyor…"
+            )
+        }
+
+        viewModelScope.launch(Dispatchers.IO) {
+            var totalPcmBytes = 0L
+            runCatching {
+                FileOutputStream(tempPcm).use { pcmOut ->
+                    engine.synthesizeStreaming(
+                        modelsDir = modelsDir,
+                        text = text,
+                        requestedVoice = settings.selectedVoice,
+                        speechSpeed = settings.speechSpeed,
+                        qualitySteps = settings.qualitySteps,
+                        expressionLevel = settings.expressionLevel,
+                        autoDetectLanguage = settings.autoDetectLanguage,
+                        voiceBlend = settings.voiceBlend,
+                        styleIntensity = settings.styleIntensity,
+                        dialogueVoiceShift = settings.dialogueVoiceShift,
+                        useXnnpack = settings.useXnnpack,
+                        pronunciationRules = rules,
+                        isCancelled = { cancelFlag.get() },
+                        onPcmChunk = { chunk ->
+                            pcmOut.write(chunk)
+                            totalPcmBytes += chunk.size
+                        }
+                    )
+                }
+                if (totalPcmBytes <= 0L) {
+                    throw IllegalStateException("Ses verisi üretilemedi.")
+                }
+
+                val sampleRate = 44_100
+                val header = buildWavHeader(
+                    pcmDataSize = totalPcmBytes,
+                    sampleRate = sampleRate,
+                    channels = 1,
+                    bitsPerSample = 16
+                )
+                getApplication<Application>().contentResolver.openOutputStream(uri)?.use { out ->
+                    out.write(header)
+                    tempPcm.inputStream().use { input ->
+                        val buf = ByteArray(16 * 1024)
+                        while (true) {
+                            val read = input.read(buf)
+                            if (read <= 0) break
+                            out.write(buf, 0, read)
+                        }
+                    }
+                } ?: throw IllegalStateException("Hedef WAV dosyası açılamadı.")
+
+                val mb = totalPcmBytes / (1024.0 * 1024.0)
+                val sec = (totalPcmBytes / 2.0) / sampleRate
+                _uiState.update {
+                    it.copy(
+                        isExportingWav = false,
+                        exportMessage = String.format(java.util.Locale.US, "WAV kaydedildi (%.1f sn · %.2f MB)", sec, mb),
+                        statusText = "WAV dışa aktarım tamamlandı"
+                    )
+                }
+            }.onFailure { ex ->
+                _uiState.update {
+                    it.copy(
+                        isExportingWav = false,
+                        errorText = "WAV kaydetme hatası: ${ex.localizedMessage ?: ex.javaClass.simpleName}",
+                        statusText = "Hazır"
+                    )
+                }
+            }
+            runCatching { if (tempPcm.exists()) tempPcm.delete() }
+        }
+    }
+
+    private fun buildWavHeader(
+        pcmDataSize: Long,
+        sampleRate: Int,
+        channels: Int,
+        bitsPerSample: Int
+    ): ByteArray {
+        val byteRate = sampleRate * channels * (bitsPerSample / 8)
+        val blockAlign = (channels * (bitsPerSample / 8)).toShort()
+        val totalDataLen = pcmDataSize + 36L
+        return ByteBuffer.allocate(44).order(ByteOrder.LITTLE_ENDIAN).apply {
+            put("RIFF".toByteArray(Charsets.US_ASCII))
+            putInt(totalDataLen.toInt())
+            put("WAVE".toByteArray(Charsets.US_ASCII))
+            put("fmt ".toByteArray(Charsets.US_ASCII))
+            putInt(16)
+            putShort(1.toShort()) // PCM
+            putShort(channels.toShort())
+            putInt(sampleRate)
+            putInt(byteRate)
+            putShort(blockAlign)
+            putShort(bitsPerSample.toShort())
+            put("data".toByteArray(Charsets.US_ASCII))
+            putInt(pcmDataSize.toInt())
+        }.array()
     }
 
     fun setTestText(text: String) {
