@@ -1,5 +1,6 @@
 package com.antigravity.yerelses.ui
 
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.CubicBezierEasing
@@ -7,6 +8,7 @@ import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
@@ -15,8 +17,11 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -89,7 +94,12 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -147,6 +157,7 @@ fun YerelSesScreen(
     onImportDictJson: () -> Unit = {}
 ) {
     val isTurkishSelected = state.settings.selectedVoice == YerelVoice.TR_M1
+    val haptic = LocalHapticFeedback.current
     val activeAccent by animateColorAsState(
         targetValue = if (isTurkishSelected) Amber else Indigo,
         animationSpec = tween(280),
@@ -220,7 +231,7 @@ fun YerelSesScreen(
                                         .background(activeAccent.copy(alpha = 0.18f))
                                         .padding(horizontal = 7.dp, vertical = 2.dp)
                                 ) {
-                                    Text("v2.1", color = activeAccent, fontSize = 10.5.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
+                                    Text("v2.2", color = activeAccent, fontSize = 10.5.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
                                 }
                             }
                             Text(
@@ -229,7 +240,15 @@ fun YerelSesScreen(
                                 fontSize = 12.sp
                             )
                         }
-                        LiveEqualizer(active = state.isPlaying, color = activeAccent)
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            LiveEqualizer(active = state.isPlaying, color = activeAccent)
+                            NeuralVoiceOrb(
+                                isPlaying = state.isPlaying,
+                                isSynthesizing = state.isSynthesizing,
+                                isExporting = state.isExportingWav,
+                                accent = activeAccent
+                            )
+                        }
                     }
                 }
 
@@ -255,16 +274,28 @@ fun YerelSesScreen(
                                 voice = YerelVoice.TR_M1,
                                 selected = state.settings.selectedVoice == YerelVoice.TR_M1,
                                 accent = Amber,
-                                onSelect = { vm.selectVoice(YerelVoice.TR_M1) },
-                                onPreview = { vm.toggleTestPlayback(YerelVoice.TR_M1) },
+                                onSelect = {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    vm.selectVoice(YerelVoice.TR_M1)
+                                },
+                                onPreview = {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    vm.toggleTestPlayback(YerelVoice.TR_M1)
+                                },
                                 modifier = Modifier.weight(1f)
                             )
                             VoiceCard(
                                 voice = YerelVoice.EN_F1,
                                 selected = state.settings.selectedVoice == YerelVoice.EN_F1,
                                 accent = Indigo,
-                                onSelect = { vm.selectVoice(YerelVoice.EN_F1) },
-                                onPreview = { vm.toggleTestPlayback(YerelVoice.EN_F1) },
+                                onSelect = {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    vm.selectVoice(YerelVoice.EN_F1)
+                                },
+                                onPreview = {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    vm.toggleTestPlayback(YerelVoice.EN_F1)
+                                },
                                 modifier = Modifier.weight(1f)
                             )
                         }
@@ -302,7 +333,10 @@ fun YerelSesScreen(
                                             .clip(RoundedCornerShape(11.dp))
                                             .background(if (isMatch) activeAccent.copy(alpha = 0.22f) else PillBg)
                                             .border(1.dp, if (isMatch) activeAccent else BorderSoft, RoundedCornerShape(11.dp))
-                                            .clickable(pSrc, null) { vm.applyScenePreset(preset) }
+                                            .clickable(pSrc, null) {
+                                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                vm.applyScenePreset(preset)
+                                            }
                                             .padding(vertical = 9.dp)
                                     ) {
                                         Text(
@@ -522,6 +556,19 @@ fun YerelSesScreen(
                         color = CardBg,
                         border = BorderStroke(1.dp, BorderSoft)
                     ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(20.dp))
+                        ) {
+                            LivingWaveBackdrop(
+                                active = state.isPlaying || state.isSynthesizing || state.isExportingWav,
+                                color = if (state.isExportingWav) Mint else activeAccent,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(74.dp)
+                                    .align(Alignment.BottomCenter)
+                            )
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -608,6 +655,7 @@ fun YerelSesScreen(
                                         .background(Mint.copy(alpha = 0.16f))
                                         .border(1.dp, Mint.copy(alpha = 0.5f), RoundedCornerShape(12.dp))
                                         .clickable(wavSrc, null) {
+                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                             if (!state.isExportingWav) onExportWav()
                                         }
                                         .padding(horizontal = 11.dp, vertical = 8.dp)
@@ -639,6 +687,7 @@ fun YerelSesScreen(
                                     )
                                 }
                             }
+                        }
                         }
                     }
                 }
@@ -689,38 +738,83 @@ fun YerelSesScreen(
 
                     val playInteraction = remember { MutableInteractionSource() }
                     val busy = state.isSynthesizing || state.isPlaying
+                    val ctaCorner by animateDpAsState(
+                        targetValue = if (busy) 24.dp else 14.dp,
+                        animationSpec = spring(dampingRatio = 0.62f, stiffness = Spring.StiffnessMediumLow),
+                        label = "ctaCorner"
+                    )
+                    val ctaHaloTransition = rememberInfiniteTransition(label = "ctaHalo")
+                    val ctaHalo by ctaHaloTransition.animateFloat(
+                        initialValue = 0f,
+                        targetValue = 1f,
+                        animationSpec = infiniteRepeatable(tween(1400, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+                        label = "ctaHaloVal"
+                    )
+                    val ctaBg by animateColorAsState(
+                        targetValue = if (busy) Coral else activeAccent,
+                        animationSpec = tween(220),
+                        label = "ctaBg"
+                    )
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier
-                            .pressBounce(playInteraction, 0.90f)
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(if (busy) Coral else activeAccent)
-                            .clickable(playInteraction, null) { vm.toggleTestPlayback() }
+                            .drawBehind {
+                                if (busy) {
+                                    drawRoundRect(
+                                        color = Coral.copy(alpha = 0.22f + ctaHalo * 0.16f),
+                                        topLeft = Offset(-4.dp.toPx(), -4.dp.toPx()),
+                                        size = Size(size.width + 8.dp.toPx(), size.height + 8.dp.toPx()),
+                                        cornerRadius = CornerRadius((ctaCorner + 4.dp).toPx(), (ctaCorner + 4.dp).toPx())
+                                    )
+                                }
+                            }
+                            .pressBounce(playInteraction, 0.89f)
+                            .clip(RoundedCornerShape(ctaCorner))
+                            .background(ctaBg)
+                            .clickable(playInteraction, null) {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                vm.toggleTestPlayback()
+                            }
                             .padding(horizontal = 18.dp, vertical = 12.dp)
                     ) {
-                        if (state.isSynthesizing) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(17.dp),
-                                strokeWidth = 2.2.dp,
-                                color = Color(0xFF090B12)
-                            )
-                        } else {
-                            Icon(
-                                imageVector = if (busy) Icons.Rounded.Stop else Icons.Rounded.PlayArrow,
-                                contentDescription = null,
-                                tint = if (busy) Color.White else Color(0xFF090B12),
-                                modifier = Modifier.size(19.dp)
-                            )
+                        AnimatedContent(
+                            targetState = Pair(state.isSynthesizing, busy),
+                            transitionSpec = {
+                                (scaleIn(tween(160)) + fadeIn(tween(140)))
+                                    .togetherWith(scaleOut(tween(120)) + fadeOut(tween(110)))
+                            },
+                            label = "ctaIcon"
+                        ) { (synth, isBusy) ->
+                            if (synth) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(17.dp),
+                                    strokeWidth = 2.2.dp,
+                                    color = Color(0xFF090B12)
+                                )
+                            } else {
+                                Icon(
+                                    imageVector = if (isBusy) Icons.Rounded.Stop else Icons.Rounded.PlayArrow,
+                                    contentDescription = null,
+                                    tint = if (isBusy) Color.White else Color(0xFF090B12),
+                                    modifier = Modifier.size(19.dp)
+                                )
+                            }
                         }
                         Spacer(Modifier.width(6.dp))
-                        Text(
-                            text = if (busy) "Durdur" else "Sesi Dinle",
-                            color = if (busy) Color.White else Color(0xFF090B12),
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1,
-                            softWrap = false
-                        )
+                        AnimatedContent(
+                            targetState = busy,
+                            transitionSpec = { fadeIn(tween(150)).togetherWith(fadeOut(tween(120))) },
+                            label = "ctaLabel"
+                        ) { isBusy ->
+                            Text(
+                                text = if (isBusy) "Durdur" else "Sesi Dinle",
+                                color = if (isBusy) Color.White else Color(0xFF090B12),
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
                     }
                 }
             }
@@ -738,8 +832,12 @@ fun YerelSesScreen(
 
         AnimatedVisibility(
             visible = showDictSheet,
-            enter = slideInVertically(tween(320, easing = SheetEasing)) { it / 3 } + fadeIn(tween(220)),
-            exit = slideOutVertically(tween(240, easing = SheetEasing)) { it / 3 } + fadeOut(tween(180)),
+            enter = slideInVertically(spring(dampingRatio = 0.82f, stiffness = Spring.StiffnessMediumLow)) { it / 3 } +
+                scaleIn(initialScale = 0.96f, animationSpec = tween(250, easing = SheetEasing)) +
+                fadeIn(tween(200)),
+            exit = slideOutVertically(tween(220, easing = SheetEasing)) { it / 3 } +
+                scaleOut(targetScale = 0.97f, animationSpec = tween(180)) +
+                fadeOut(tween(180)),
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .widthIn(max = 680.dp)
@@ -1217,6 +1315,141 @@ private fun VoiceCard(
             Text("Önizle", color = if (selected) accent else TextPrimary, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
         }
     }
+}
+
+@Composable
+private fun NeuralVoiceOrb(
+    isPlaying: Boolean,
+    isSynthesizing: Boolean,
+    isExporting: Boolean,
+    accent: Color,
+    modifier: Modifier = Modifier
+) {
+    val active = isPlaying || isSynthesizing || isExporting
+    val orbColor by animateColorAsState(
+        targetValue = if (isExporting) Mint else accent,
+        animationSpec = tween(260),
+        label = "orbColor"
+    )
+    val t = rememberInfiniteTransition(label = "neuralOrb")
+    val spin by t.animateFloat(
+        initialValue = 0f,
+        targetValue = 360f,
+        animationSpec = infiniteRepeatable(tween(4200, easing = LinearEasing), RepeatMode.Restart),
+        label = "orbSpin"
+    )
+    val pulse by t.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(1500, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+        label = "orbPulse"
+    )
+    val scale by animateFloatAsState(
+        targetValue = if (active) 1.0f else 0.86f,
+        animationSpec = spring(dampingRatio = 0.65f, stiffness = Spring.StiffnessMediumLow),
+        label = "orbScale"
+    )
+
+    Spacer(
+        modifier = modifier
+            .size(48.dp)
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
+            .drawBehind {
+                val c = Offset(size.width / 2f, size.height / 2f)
+                val maxR = size.minDimension / 2f
+                val haloR = maxR * (if (active) 0.80f + pulse * 0.20f else 0.68f)
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(orbColor.copy(alpha = if (active) 0.42f else 0.20f), Color.Transparent),
+                        center = c,
+                        radius = haloR
+                    ),
+                    radius = haloR,
+                    center = c
+                )
+                val arcInset = 4.dp.toPx()
+                val arcSize = Size(size.width - arcInset * 2f, size.height - arcInset * 2f)
+                drawArc(
+                    color = orbColor.copy(alpha = if (active) 0.90f else 0.45f),
+                    startAngle = spin,
+                    sweepAngle = 115f,
+                    useCenter = false,
+                    topLeft = Offset(arcInset, arcInset),
+                    size = arcSize,
+                    style = Stroke(width = 2.2.dp.toPx(), cap = StrokeCap.Round)
+                )
+                drawArc(
+                    color = Indigo.copy(alpha = if (active) 0.72f else 0.30f),
+                    startAngle = -spin * 1.25f + 160f,
+                    sweepAngle = 95f,
+                    useCenter = false,
+                    topLeft = Offset(arcInset + 5.dp.toPx(), arcInset + 5.dp.toPx()),
+                    size = Size(arcSize.width - 10.dp.toPx(), arcSize.height - 10.dp.toPx()),
+                    style = Stroke(width = 1.8.dp.toPx(), cap = StrokeCap.Round)
+                )
+                drawCircle(
+                    color = orbColor.copy(alpha = if (active) 0.92f else 0.65f),
+                    radius = maxR * (if (active) 0.24f + pulse * 0.08f else 0.22f),
+                    center = c
+                )
+            }
+    )
+}
+
+@Composable
+private fun LivingWaveBackdrop(
+    active: Boolean,
+    color: Color,
+    modifier: Modifier = Modifier
+) {
+    val amp by animateFloatAsState(
+        targetValue = if (active) 1f else 0.14f,
+        animationSpec = spring(dampingRatio = 0.75f, stiffness = Spring.StiffnessLow),
+        label = "ysWaveAmp"
+    )
+    val t = rememberInfiniteTransition(label = "ysWave")
+    val phase by t.animateFloat(
+        initialValue = 0f,
+        targetValue = (2.0 * PI).toFloat(),
+        animationSpec = infiniteRepeatable(tween(3400, easing = LinearEasing), RepeatMode.Restart),
+        label = "ysWavePhase"
+    )
+    val path = remember { Path() }
+
+    Spacer(
+        modifier = modifier.drawBehind {
+            val w = size.width
+            val h = size.height
+            val midY = h * 0.65f
+            val maxAmp = h * 0.28f * amp
+            val step = (w / 44f).coerceAtLeast(8f)
+            val layers = arrayOf(
+                Triple(color.copy(alpha = 0.20f), 1.0f, 0.0f),
+                Triple(color.copy(alpha = 0.12f), 1.8f, 2.2f)
+            )
+            for ((c, freq, shift) in layers) {
+                path.reset()
+                var x = 0f
+                var first = true
+                while (x <= w + step) {
+                    val nx = (x / w).coerceIn(0f, 1f)
+                    val env = sin(nx * PI).toFloat()
+                    val y = midY + sin(nx * PI * 2.0 * freq + phase + shift).toFloat() * maxAmp * env
+                    if (first) {
+                        path.moveTo(x, y)
+                        first = false
+                    } else {
+                        path.lineTo(x, y)
+                    }
+                    x += step
+                }
+                drawPath(path, c, style = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round))
+            }
+        }
+    )
 }
 
 @Composable

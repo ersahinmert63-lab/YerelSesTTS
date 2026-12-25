@@ -2,7 +2,9 @@
 
 Android için **%100 çevrimdışı**, düşük gecikmeli ve duygulu yapay zeka destekli sistem TTS motoru (`android.intent.action.TTS_SERVICE`). **Supertonic 3 ONNX** (`ONNX Runtime 1.32.0`, 44.1 kHz) mimarisiyle **yalnızca 2 ses** sunar: **Türkçe · M1** ve **English · F1**.
 
-## Özellikler (v2.1.0)
+## Özellikler (v2.2.0)
+
+- **120 FPS Animasyon & Haptik Deneyim (v2.2.0)**: Başlıkta dönen yörüngeli `NeuralVoiceOrb`, **Canlı Test Alanı** içinde `LivingWaveBackdrop` harmonik dalgası, şekil değiştiren ve parlayan Oynat/Durdur butonu, yaylı sözlük paneli ve tüm kontrollerde dokunsal (haptic) geri bildirim.
 
 - **%100 Çevrimdışı Sistem TTS Motoru**: Android sistem ayarlarında ve **VoiceReader** içinde doğrudan seçilebilir.
 - **Sahne Ön Ayarları**: Tek dokunuşla hız, ifade seviyesi, ton karışımı, vurgu ve diyalog farkını ayarlayan profiller (**Sakin**, **Roman**, **Haber**, **Dramatik**).
